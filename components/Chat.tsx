@@ -704,7 +704,6 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
             body: JSON.stringify({
               prompt: aiPrompt,
               roomId: selectedRoom,
-              userId,
               history,
             }),
           });

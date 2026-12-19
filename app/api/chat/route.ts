@@ -2,6 +2,8 @@ import { groq } from "@ai-sdk/groq";
 import { streamText } from "ai";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { headers } from "next/headers";
+import { auth } from "@/lib/auth";
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -10,16 +12,37 @@ const supabaseAdmin = createClient(
 
 export async function POST(req: Request) {
   try {
-    const { prompt, roomId, history, userId } = await req.json();
+    const { prompt, roomId, history } = await req.json();
     const trimmedPrompt = String(prompt ?? "").trim();
     const trimmedRoomId = String(roomId ?? "").trim();
-    const trimmedUserId = String(userId ?? "").trim();
 
-    if (!trimmedPrompt || !trimmedRoomId || !trimmedUserId) {
+    if (!trimmedPrompt || !trimmedRoomId) {
       return NextResponse.json(
-        { error: "prompt, roomId, and userId are required" },
+        { error: "prompt and roomId are required" },
         { status: 400 }
       );
+    }
+
+    const session = await auth.api.getSession({ headers: await headers() });
+
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const trimmedUserId = session.user.id;
+
+    const { data: participant, error: participantError }  = await supabaseAdmin.from("participant")
+      .select("*")
+      .eq("user_id", trimmedUserId)
+      .eq("room_id", trimmedRoomId)
+      .single();
+
+    if (participantError) {
+      return NextResponse.json({ error: participantError.message }, { status: 500 });
+    }
+
+    if (!participant) {
+      return NextResponse.json({ error: "Participant not found" }, { status: 404 });
     }
 
     const safeHistory = Array.isArray(history) ? history.slice(-10) : [];
