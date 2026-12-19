@@ -12,7 +12,7 @@ const supabaseAdmin = createClient(
 
 export async function POST(req: Request) {
   try {
-    const { prompt, roomId, history } = await req.json();
+    const { prompt, roomId } = await req.json();
     const trimmedPrompt = String(prompt ?? "").trim();
     const trimmedRoomId = String(roomId ?? "").trim();
 
@@ -45,14 +45,27 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Participant not found" }, { status: 404 });
     }
 
-    const safeHistory = Array.isArray(history) ? history.slice(-10) : [];
+    const { data: history, error: historyError } = await supabaseAdmin.from("message")
+      .select("content, role")
+      .eq("room_id", trimmedRoomId)
+      .order("created_at", { ascending: false })
+      .limit(10);
+
+    if (historyError) {
+      return NextResponse.json({ error: historyError.message }, { status: 500 });
+    }
+
+    const messages: {role: "assistant" | "user", content: string}[] = history?.map((message) => ({
+      role: message.role === 2 ? "assistant" : "user",
+      content: message.content,
+    }));
 
     const result = streamText({
       model: groq("llama-3.3-70b-versatile"),
       system:
-        "You are an expert team assistant. Use the provided conversation history for context. Be concise and professional.",
+        "You are an expert team assistant. Use the provided conversation historyy for context. Be concise and professional.",
       messages: [
-        ...safeHistory,
+        ...messages,
         { role: "user", content: trimmedPrompt },
       ],
     });

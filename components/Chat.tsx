@@ -582,29 +582,6 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
     }
   };
 
-  const buildAiHistory = useCallback(
-    (latestUserInput: string) => {
-      const recent = [...messages, {
-        id: "pending-user-message",
-        content: latestUserInput,
-        created_at: new Date().toISOString(),
-        sender_id: userId,
-        room_id: selectedRoom ?? "",
-        message_type: 1 as const,
-        role: 1 as const,
-      }]
-        .filter((msg) => msg.message_type === 1)
-        .filter((msg) => !("sending" in msg && msg.sending))
-        .slice(-10);
-
-      return recent.map((msg) => ({
-        role: msg.role === 2 ? "assistant" : "user",
-        content: msg.content,
-      }));
-    },
-    [messages, selectedRoom, userId]
-  );
-
   const sendMessage = async (message?: Message) => {
     const { text, isAI } = getMessage();
   
@@ -684,7 +661,6 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
         const aiTempId = `ai-temp-${crypto.randomUUID()}`;
 
         try {
-          const history = buildAiHistory(content);
           const aiOptimisticMessage: TempMessage = {
             id: aiTempId,
             content: "",
@@ -704,7 +680,6 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
             body: JSON.stringify({
               prompt: aiPrompt,
               roomId: selectedRoom,
-              history,
             }),
           });
           
