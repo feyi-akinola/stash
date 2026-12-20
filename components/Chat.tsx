@@ -75,6 +75,7 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
 
   const [pageError, setPageError] = useState<string | null>(null);
   const [failedChat, setFailedChat] = useState<string | null>(null);
+  const aiPromptRef = useRef<Map<string, string>>(new Map());
 
   const editorRef = useRef<HTMLDivElement | null>(null);
 
@@ -582,7 +583,106 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
     }
   };
 
+  const markAiFailed = (aiTempId: string) => {
+    setMessages(prev =>
+      prev.map(msg =>
+        msg.id === aiTempId
+          ? { ...msg, content: "", sending: false }
+          : msg
+      )
+    );
+    setFailedChat(aiTempId);
+    triggerErrorToast("The assistant could not reply. Click retry on the message.");
+  };
+
+  const streamAiReply = async (prompt: string, aiTempId: string) => {
+    if (!selectedRoom) {
+      markAiFailed(aiTempId);
+      return;
+    }
+
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          roomId: selectedRoom,
+        }),
+      });
+
+      if (!response.ok || !response.body) {
+        throw new Error("AI request failed");
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let accumulated = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        accumulated += decoder.decode(value, { stream: true });
+        if (accumulated.includes("\u0000")) {
+          throw new Error("AI request failed");
+        }
+
+        setMessages(prev =>
+          prev.map(msg =>
+            msg.id === aiTempId
+              ? { ...msg, content: accumulated, sending: false }
+              : msg
+          )
+        );
+      }
+
+      accumulated += decoder.decode();
+      if (accumulated.includes("\u0000") || !accumulated.trim()) {
+        throw new Error("AI request failed");
+      }
+
+      setMessages(prev =>
+        prev.map(msg =>
+          msg.id === aiTempId
+            ? { ...msg, content: accumulated, sending: false }
+            : msg
+        )
+      );
+      aiPromptRef.current.delete(aiTempId);
+    } catch {
+      markAiFailed(aiTempId);
+    } finally {
+      setMessages(prev =>
+        prev.map(msg =>
+          msg.id === aiTempId && msg.sending
+            ? { ...msg, sending: false }
+            : msg
+        )
+      );
+    }
+  };
+
   const sendMessage = async (message?: Message) => {
+    if (message?.role === 2) {
+      const prompt = aiPromptRef.current.get(message.id);
+      if (!prompt) {
+        triggerErrorToast("Send the assistant message again.");
+        return;
+      }
+
+      setFailedChat(null);
+      setMessages(prev =>
+        prev.map(msg =>
+          msg.id === message.id
+            ? { ...msg, content: "", sending: true }
+            : msg
+        )
+      );
+      await streamAiReply(prompt, message.id);
+      return;
+    }
+
     const { text, isAI } = getMessage();
   
     if (!text) return;
@@ -657,76 +757,23 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
         setMessages(prev => prev.map(msg => msg.id === tempId ? sentMessage : msg));
       }
 
-      if (isAiCommand) {
+      if (isAiCommand && aiPrompt) {
         const aiTempId = `ai-temp-${crypto.randomUUID()}`;
+        aiPromptRef.current.set(aiTempId, aiPrompt);
 
-        try {
-          const aiOptimisticMessage: TempMessage = {
-            id: aiTempId,
-            content: "",
-            created_at: new Date().toISOString(),
-            sender_id: userId,
-            role: 2,
-            room_id: selectedRoom as string,
-            message_type: 1,
-            sending: true,
-          };
-          
-          setMessages(prev => [...prev, aiOptimisticMessage]);
-  
-          const response = await fetch("/api/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              prompt: aiPrompt,
-              roomId: selectedRoom,
-            }),
-          });
-          
-          if (!response.ok || !response.body) throw new Error("AI Offline");
-  
-          const reader = response.body.getReader();
-          const decoder = new TextDecoder();
-          let accumulated = "";
-  
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            accumulated += decoder.decode(value, { stream: true });
-            setMessages(prev =>
-              prev.map(msg =>
-                msg.id === aiTempId
-                  ? { ...msg, content: accumulated, sending: false }
-                  : msg
-              )
-            );
-          }
-  
-          const finalChunk = decoder.decode();
-  
-          if (finalChunk) {
-            accumulated += finalChunk;
-            setMessages(prev =>
-              prev.map(msg =>
-                msg.id === aiTempId
-                  ? { ...msg, content: accumulated, sending: false }
-                  : msg
-              )
-            );
-          }
-        } catch (e) {
-          setMessages(prev =>
-            prev.map(msg =>
-              msg.id === aiTempId
-                ? {
-                    ...msg,
-                    content: "⚠️AI request failed. Please try again.",
-                    sending: false,
-                  }
-                : msg
-            )
-          );
-        }
+        const aiOptimisticMessage: TempMessage = {
+          id: aiTempId,
+          content: "",
+          created_at: new Date().toISOString(),
+          sender_id: userId,
+          role: 2,
+          room_id: selectedRoom as string,
+          message_type: 1,
+          sending: true,
+        };
+
+        setMessages(prev => [...prev, aiOptimisticMessage]);
+        await streamAiReply(aiPrompt, aiTempId);
       }
     } catch (error) {
       setFailedChat(tempId);

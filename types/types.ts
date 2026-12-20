@@ -6,11 +6,11 @@ export type Message = {
   room_id: string;
   message_type: 1 | 2;
   role: 1 | 2;
+  sending?: boolean;
 }
 
 export type TempMessage = Message & {
   tempId?: string;
-  sending?: boolean;
 };
 
 export type Room = {

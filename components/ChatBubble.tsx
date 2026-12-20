@@ -144,17 +144,22 @@ const ChatBubble = ({ message, isSent, senderName, failed, sendMessage } : ChatB
             <div className="flex justify-center items-center bg-black/20 rounded-full p-2 gap-2">
               <Bot />
               <p className="font-semibold">Assistant</p>
-              <button
-                type="button"
-                onClick={toggleSpeech}
-                className="ml-8 p-1.5 rounded-full bg-black/10 hover:bg-black/20 transition-colors cursor-pointer"
-                aria-label={isSpeaking ? "Stop AI speech" : "Play AI speech"}
-              >
-                {isSpeaking ? <Square className="w-2.5 h-2.5 fill-black" /> : <Play className="w-2.5 h-2.5 fill-black" />}
-              </button>
+              {content.trim() && (
+                <button
+                  type="button"
+                  onClick={toggleSpeech}
+                  className="ml-8 p-1.5 rounded-full bg-black/10 hover:bg-black/20 transition-colors cursor-pointer"
+                  aria-label={isSpeaking ? "Stop AI speech" : "Play AI speech"}
+                >
+                  {isSpeaking ? <Square className="w-2.5 h-2.5 fill-black" /> : <Play className="w-2.5 h-2.5 fill-black" />}
+                </button>
+              )}
             </div>
 
             <div className="text-sm font-medium w-full max-w-none">
+              {hasFailed && !content.trim() ? (
+                <p className="text-red-700">The assistant could not reply.</p>
+              ) : (
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 components={{
@@ -199,6 +204,7 @@ const ChatBubble = ({ message, isSent, senderName, failed, sendMessage } : ChatB
               >
                 {content || "..."}
               </ReactMarkdown>
+              )}
             </div>
           </div>
         ) : (

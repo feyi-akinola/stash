@@ -35,7 +35,7 @@ export async function POST(req: Request) {
       .select("*")
       .eq("user_id", trimmedUserId)
       .eq("room_id", trimmedRoomId)
-      .single();
+      .maybeSingle();
 
     if (participantError) {
       return NextResponse.json({ error: participantError.message }, { status: 500 });
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: historyError.message }, { status: 500 });
     }
 
-    const messages: {role: "assistant" | "user", content: string}[] = history?.map((message) => ({
+    const messages: { role: "assistant" | "user"; content: string }[] = (history ?? []).map((message) => ({
       role: message.role === 2 ? "assistant" : "user",
       content: message.content,
     }));
@@ -71,30 +71,65 @@ export async function POST(req: Request) {
     });
 
     const encoder = new TextEncoder();
+    // Client treats this byte as a failed reply. It is never stored.
+    const streamError = encoder.encode("\u0000");
+    const iterator = result.textStream[Symbol.asyncIterator]();
     let fullText = "";
+
+    try {
+      while (!fullText) {
+        const next = await iterator.next();
+        if (next.done) break;
+        fullText += next.value;
+      }
+    } catch {
+      return NextResponse.json({ error: "AI request failed" }, { status: 502 });
+    }
+
+    if (!fullText.trim()) {
+      return NextResponse.json({ error: "AI request failed" }, { status: 502 });
+    }
 
     const stream = new ReadableStream({
       async start(controller) {
+        const fail = () => {
+          try {
+            controller.enqueue(streamError);
+            controller.close();
+          } catch {
+            controller.error(new Error("AI request failed"));
+          }
+        };
+
         try {
-          for await (const chunk of result.textStream) {
-            fullText += chunk;
-            controller.enqueue(encoder.encode(chunk));
+          controller.enqueue(encoder.encode(fullText));
+
+          while (true) {
+            const next = await iterator.next();
+            if (next.done) break;
+            fullText += next.value;
+            controller.enqueue(encoder.encode(next.value));
           }
 
           const reply = fullText.trim();
           if (reply) {
-            await supabaseAdmin.from("message").insert({
+            const { error: insertError } = await supabaseAdmin.from("message").insert({
               room_id: trimmedRoomId,
               content: reply,
               sender_id: trimmedUserId,
               role: 2,
               message_type: 1,
             });
+
+            if (insertError) {
+              fail();
+              return;
+            }
           }
 
           controller.close();
-        } catch (error) {
-          controller.error(error);
+        } catch {
+          fail();
         }
       },
     });
