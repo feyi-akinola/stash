@@ -5,6 +5,9 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 
+// How many prior text messages to give the model as conversation context.
+const MAX_CONTEXT_MESSAGES = 10;
+
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY! 
@@ -12,9 +15,11 @@ const supabaseAdmin = createClient(
 
 export async function POST(req: Request) {
   try {
-    const { prompt, roomId } = await req.json();
+    const { prompt, roomId, sourceMessageId } = await req.json();
     const trimmedPrompt = String(prompt ?? "").trim();
     const trimmedRoomId = String(roomId ?? "").trim();
+    const trimmedSourceMessageId =
+      typeof sourceMessageId === "string" ? sourceMessageId.trim() : "";
 
     if (!trimmedPrompt || !trimmedRoomId) {
       return NextResponse.json(
@@ -45,29 +50,55 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Participant not found" }, { status: 404 });
     }
 
-    const { data: history, error: historyError } = await supabaseAdmin.from("message")
-      .select("content, role")
+    // Fetch the most recent text messages, newest-first from the DB
+    const { data: history, error: historyError } = await supabaseAdmin
+      .from("message")
+      .select("id, content, role")
       .eq("room_id", trimmedRoomId)
+      .eq("message_type", 1)
       .order("created_at", { ascending: false })
-      .limit(10);
+      .limit(MAX_CONTEXT_MESSAGES + 1);
 
     if (historyError) {
       return NextResponse.json({ error: historyError.message }, { status: 500 });
     }
 
-    const messages: { role: "assistant" | "user"; content: string }[] = (history ?? []).map((message) => ({
-      role: message.role === 2 ? "assistant" : "user",
-      content: message.content,
-    }));
+    // The DB returns newest-first; the model expects chronological order.
+    const chronological = [...(history ?? [])].reverse();
+
+    // The user's @ai message is persisted before /api/chat runs and its cleaned
+    // prompt is appended below to avoid sending the prompt twice.
+    const stripAiPrefix = (text: string) => text.replace(/^@ai\b[\s,:-]*/i, "").trim();
+    const latestId = chronological[chronological.length - 1]?.id;
+    const context = chronological
+      .filter((message) => {
+        if (message.id === trimmedSourceMessageId) return false;
+        if (!trimmedSourceMessageId && message.id === latestId) {
+          return !(message.role !== 2 && stripAiPrefix(message.content) === trimmedPrompt);
+        }
+        return true;
+      })
+      .slice(-MAX_CONTEXT_MESSAGES)
+      .map((message) => ({
+        role: message.role === 2 ? ("assistant" as const) : ("user" as const),
+        content: message.content,
+      }));
+
+    // Some providers reject a conversation that starts with an assistant turn.
+    while (context.length > 0 && context[0].role === "assistant") {
+      context.shift();
+    }
+
+    const messages: { role: "assistant" | "user"; content: string }[] = [
+      ...context,
+      { role: "user", content: trimmedPrompt },
+    ];
 
     const result = streamText({
       model: groq("llama-3.3-70b-versatile"),
       system:
-        "You are an expert team assistant. Use the provided conversation historyy for context. Be concise and professional.",
-      messages: [
-        ...messages,
-        { role: "user", content: trimmedPrompt },
-      ],
+        "You are an expert team assistant. Use the provided conversation history for context. Be concise and professional.",
+      messages,
     });
 
     const encoder = new TextEncoder();

@@ -75,7 +75,7 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
 
   const [pageError, setPageError] = useState<string | null>(null);
   const [failedChat, setFailedChat] = useState<string | null>(null);
-  const aiPromptRef = useRef<Map<string, string>>(new Map());
+  const aiPromptRef = useRef<Map<string, { prompt: string; sourceMessageId?: string }>>(new Map());
 
   const editorRef = useRef<HTMLDivElement | null>(null);
 
@@ -595,7 +595,11 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
     triggerErrorToast("The assistant could not reply. Click retry on the message.");
   };
 
-  const streamAiReply = async (prompt: string, aiTempId: string) => {
+  const streamAiReply = async (
+    prompt: string,
+    sourceMessageId: string | undefined,
+    aiTempId: string
+  ) => {
     if (!selectedRoom) {
       markAiFailed(aiTempId);
       return;
@@ -608,6 +612,7 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
         body: JSON.stringify({
           prompt,
           roomId: selectedRoom,
+          sourceMessageId,
         }),
       });
 
@@ -665,8 +670,8 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
 
   const sendMessage = async (message?: Message) => {
     if (message?.role === 2) {
-      const prompt = aiPromptRef.current.get(message.id);
-      if (!prompt) {
+      const entry = aiPromptRef.current.get(message.id);
+      if (!entry) {
         triggerErrorToast("Send the assistant message again.");
         return;
       }
@@ -679,7 +684,7 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
             : msg
         )
       );
-      await streamAiReply(prompt, message.id);
+      await streamAiReply(entry.prompt, entry.sourceMessageId, message.id);
       return;
     }
 
@@ -759,7 +764,8 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
 
       if (isAiCommand && aiPrompt) {
         const aiTempId = `ai-temp-${crypto.randomUUID()}`;
-        aiPromptRef.current.set(aiTempId, aiPrompt);
+        const sourceMessageId = data?.id as string | undefined;
+        aiPromptRef.current.set(aiTempId, { prompt: aiPrompt, sourceMessageId });
 
         const aiOptimisticMessage: TempMessage = {
           id: aiTempId,
@@ -773,7 +779,7 @@ const Chat = ({ selectedRoom, setSelectedRoom, userId, userName, externalLoading
         };
 
         setMessages(prev => [...prev, aiOptimisticMessage]);
-        await streamAiReply(aiPrompt, aiTempId);
+        await streamAiReply(aiPrompt, sourceMessageId, aiTempId);
       }
     } catch (error) {
       setFailedChat(tempId);
