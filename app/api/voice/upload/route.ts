@@ -18,9 +18,24 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "roomId and path are required" }, { status: 400 });
     }
 
+    const userId = session.user.id;
+
     // Prevent spoofing other users' folder paths
-    if (!trimmedPath.startsWith(`${session.user.id}/`)) {
+    if (!trimmedPath.startsWith(`${userId}/`)) {
       return NextResponse.json({ error: "Invalid path" }, { status: 403 });
+    }
+
+    const { data: participantData, error: participantError } = await supabaseAdmin
+      .from("participant")
+      .select("user_id")
+      .eq("room_id", trimmedRoomId)
+      .eq("user_id", userId)
+      .limit(1);
+
+    if (participantError) throw participantError;
+
+    if (!participantData || participantData.length === 0) {
+      return NextResponse.json({ error: "Unauthorized access" }, { status: 401 });
     }
 
     const { data: publicData } = supabaseAdmin.storage
@@ -32,7 +47,7 @@ export async function POST(req: Request) {
       .insert({
         room_id: trimmedRoomId,
         content: publicData.publicUrl,
-        sender_id: session.user.id,
+        sender_id: userId,
         role: 1,
         message_type: 2,
       })
