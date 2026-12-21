@@ -10,25 +10,28 @@ const toMessage = (error: unknown, fallback: string) => {
   return fallback;
 };
 
-export async function signUpAction(_: any, formData: FormData) {
+export async function signUpAction(_: unknown, formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
+  const passwordConfirm = String(formData.get("password_confirm") ?? "");
 
   if (!name || !email || !password) {
     return { error: "Please fill all fields" };
   }
 
+  if (password.length < 8) {
+    return { error: "Password must be at least 8 characters" };
+  }
+
+  if (password !== passwordConfirm) {
+    return { error: "Passwords do not match" };
+  }
+
   try {
     await auth.api.signUpEmail({ body: { name, email, password } });
-    
-    return { success: true };
   } catch (error) {
-    let msg = toMessage(error, "Invalid credentials");
-
-    if (password.length < 8) {
-      msg = "Password must be at least 8 characters";
-    }
+    let msg = toMessage(error, "Could not create account");
 
     if (
       msg.includes("ENOTFOUND") ||
@@ -41,9 +44,12 @@ export async function signUpAction(_: any, formData: FormData) {
 
     return { error: msg };
   }
+
+  revalidatePath("/");
+  redirect("/");
 };
 
-export async function signInAction(_: any, formData: FormData) {
+export async function signInAction(_: unknown, formData: FormData) {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
 

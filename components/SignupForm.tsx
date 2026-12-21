@@ -70,7 +70,7 @@ export default function SignUpForm() {
         />
       </form>
 
-      <GoogleAuthButton label="Sign In with Google" />
+      <GoogleAuthButton label="Sign up with Google" />
     </div>
   );
 }
