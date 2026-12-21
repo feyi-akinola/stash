@@ -1,20 +1,20 @@
 "use client";
-import { useState, useEffect, Dispatch, SetStateAction } from "react";
-import { createRoom } from "@/app/actions/rooms";
+import { useState, useEffect } from "react";
 import { Room } from "@/types/types";
 import { RefreshCw, X } from "lucide-react";
 import { PuffLoader } from "react-spinners";
+import CreateRoomModal from "@/components/CreateRoomModal";
 
 type SidebarProps = {
   currentRoomId: string | undefined;
   handleSelectRoom: (roomId: string | undefined) => void;
-  userId: string;
 }
 
-const Sidebar = ({ currentRoomId, handleSelectRoom, userId }: SidebarProps) => {
+const Sidebar = ({ currentRoomId, handleSelectRoom }: SidebarProps) => {
   const [loading, setLoading] = useState<boolean>(true);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [errorMsg, setErrorMsg] = useState<string>("");
+  const [isCreating, setIsCreating] = useState<boolean>(false);
 
   const fetchRooms = async () => {
     setLoading(true);
@@ -35,7 +35,7 @@ const Sidebar = ({ currentRoomId, handleSelectRoom, userId }: SidebarProps) => {
 
         return;
       }
-    } catch (e) {
+    } catch {
       setErrorMsg("Failed to load chats. Click to refresh");
     } finally {
       setLoading(false);
@@ -46,9 +46,9 @@ const Sidebar = ({ currentRoomId, handleSelectRoom, userId }: SidebarProps) => {
     fetchRooms();
   }, []);
 
-  const handleCreate = async () => {
-    const name = prompt("Enter room name:");
-    if (name) await createRoom(name, userId);
+  const handleCreated = (room: Room) => {
+    setRooms(prev => [room, ...prev]);
+    handleSelectRoom(room.id);
   };
 
   return (
@@ -116,15 +116,22 @@ const Sidebar = ({ currentRoomId, handleSelectRoom, userId }: SidebarProps) => {
             )}
 
             <button
-              onClick={handleCreate}
-              disabled={errorMsg.length > 0}
+              onClick={() => setIsCreating(true)}
               className="bg-white text-black rounded-2xl p-4 font-bold hover:bg-zinc-200
-                transition-all">
+                cursor-pointer transition-all"
+            >
               Start New Chat
             </button>
           </div>
         )
       }
+
+      {isCreating && (
+        <CreateRoomModal
+          onClose={() => setIsCreating(false)}
+          onCreated={handleCreated}
+        />
+      )}
     </div>
   );
 };

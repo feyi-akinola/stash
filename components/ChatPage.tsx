@@ -45,7 +45,6 @@ const ChatPage = () => {
 
         <div className="w-full h-full min-h-0 flex ring-white/20 ring-2 rounded-3xl p-2 overflow-hidden">
           <Sidebar
-            userId={userId}
             handleSelectRoom={handleSelectRoom}
             currentRoomId={selectedRoom}
           />

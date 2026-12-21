@@ -4,14 +4,23 @@ import { X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useRef, useEffect, MouseEventHandler } from 'react';
 
-export default function Modal({ children }: { children: React.ReactNode }) {
+type ModalProps = {
+  children: React.ReactNode;
+  onDismiss?: () => void;
+};
+
+export default function Modal({ children, onDismiss: onDismissProp }: ModalProps) {
   const overlay = useRef<HTMLDivElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
   const onDismiss = useCallback(() => {
+    if (onDismissProp) {
+      onDismissProp();
+      return;
+    }
     router.back();
-  }, [router]);
+  }, [onDismissProp, router]);
 
   const onClick: MouseEventHandler = useCallback(
     (e) => {
